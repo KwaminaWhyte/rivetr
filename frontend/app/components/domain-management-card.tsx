@@ -203,7 +203,12 @@ export function DomainManagementCard({
 
   // Set domain as primary
   const setPrimaryDomain = (index: number) => {
-    setDomains(domains.map((d, i) => ({ ...d, primary: i === index })));
+    // the new primary is served, so it can't also redirect to itself
+    setDomains(
+      domains.map((d, i) =>
+        i === index ? { ...d, primary: true, redirect_to_primary: undefined } : { ...d, primary: false },
+      ),
+    );
   };
 
   const updateDomain = (index: number, patch: Partial<Domain>) => {
@@ -345,6 +350,7 @@ export function DomainManagementCard({
                     <TableHead>Domain</TableHead>
                     <TableHead className="w-[150px]">DNS status</TableHead>
                     <TableHead className="w-[150px]">WWW redirect</TableHead>
+                    <TableHead className="w-[110px] text-center">To primary</TableHead>
                     <TableHead className="w-[140px]">Redirect type</TableHead>
                     <TableHead className="w-[120px]">Internal port</TableHead>
                     <TableHead className="w-[110px] text-center">Search indexing</TableHead>
@@ -354,8 +360,9 @@ export function DomainManagementCard({
                 <TableBody>
                   {domains.map((domain, index) => {
                     const dns = dnsResults[domain.domain];
+                    const toPrimary = !domain.primary && !!domain.redirect_to_primary;
                     const hasRedirect =
-                      domain.www_redirect_mode === "to_www" || domain.www_redirect_mode === "to_non_www";
+                      toPrimary || domain.www_redirect_mode === "to_www" || domain.www_redirect_mode === "to_non_www";
                     return (
                       <TableRow key={domain.domain}>
                         <TableCell>
@@ -426,6 +433,21 @@ export function DomainManagementCard({
                             </SelectContent>
                           </Select>
                         </TableCell>
+                        <TableCell className="text-center">
+                          <Switch
+                            aria-label={`Redirect ${domain.domain} to the primary domain`}
+                            title={
+                              domain.primary
+                                ? "The primary domain is always served"
+                                : "Send every request to the same path on the primary domain"
+                            }
+                            checked={toPrimary}
+                            disabled={domain.primary}
+                            onCheckedChange={(checked) =>
+                              updateDomain(index, { redirect_to_primary: checked || undefined })
+                            }
+                          />
+                        </TableCell>
                         <TableCell>
                           <Select
                             value={domain.redirect_type ?? "permanent"}
@@ -439,7 +461,7 @@ export function DomainManagementCard({
                             <SelectTrigger
                               aria-label={`Redirect type for ${domain.domain}`}
                               className="h-7 text-xs w-32"
-                              title={hasRedirect ? undefined : "Applies when a www redirect is set"}
+                              title={hasRedirect ? undefined : "Applies when a www or primary redirect is set"}
                             >
                               <SelectValue />
                             </SelectTrigger>
@@ -503,7 +525,9 @@ export function DomainManagementCard({
               Internal port routes a domain to another port inside the container (empty uses the
               app port, {app.port}); a new port takes effect on the next deploy. Turning search
               indexing off adds <code className="font-mono">X-Robots-Tag: noindex, nofollow</code> to
-              every response on that domain.
+              every response on that domain. To primary sends every request on a domain to the same
+              path on the primary domain (for a moved or alias domain); the domain still needs DNS and
+              a certificate so it can answer with the redirect.
             </p>
           </div>
         )}

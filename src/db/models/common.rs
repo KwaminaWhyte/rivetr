@@ -22,9 +22,14 @@ pub struct Domain {
     /// When false the proxy adds `X-Robots-Tag: noindex, nofollow` to responses.
     #[serde(default = "default_search_indexing")]
     pub search_indexing: bool,
-    /// Status used for the www redirect: "permanent" (301, default) or "temporary" (302).
+    /// Status used for the www and primary redirects: "permanent" (301, default) or "temporary" (302).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redirect_type: Option<String>,
+    /// Send every request on this domain to the same path on the app's primary
+    /// domain instead of serving it (a moved or alias domain). Ignored on the
+    /// primary itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub redirect_to_primary: bool,
 }
 
 fn default_search_indexing() -> bool {
@@ -32,14 +37,16 @@ fn default_search_indexing() -> bool {
 }
 
 /// Per-domain proxy behaviour derived from a [`Domain`] entry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DomainProxyOptions {
     /// Container port to route to instead of the app port.
     pub internal_port: Option<u16>,
     /// Add `X-Robots-Tag: noindex, nofollow` to responses.
     pub noindex: bool,
-    /// Use 301 (true) or 302 (false) for the www redirect.
+    /// Use 301 (true) or 302 (false) for the www and primary redirects.
     pub permanent_redirect: bool,
+    /// Redirect every request to this host (the primary domain) instead of proxying.
+    pub redirect_to: Option<String>,
 }
 
 impl Default for DomainProxyOptions {
@@ -48,6 +55,7 @@ impl Default for DomainProxyOptions {
             internal_port: None,
             noindex: false,
             permanent_redirect: true,
+            redirect_to: None,
         }
     }
 }
@@ -70,6 +78,16 @@ pub fn domain_proxy_options(domains: &[Domain], host: &str) -> DomainProxyOption
             internal_port: d.internal_port.filter(|p| *p > 0),
             noindex: !d.search_indexing,
             permanent_redirect: d.redirect_type.as_deref() != Some("temporary"),
+            redirect_to: if d.redirect_to_primary && !d.primary {
+                domains
+                    .iter()
+                    .find(|p| p.primary)
+                    .map(|p| p.domain.to_ascii_lowercase())
+                    // never a redirect loop onto the host being served
+                    .filter(|p| *p != host)
+            } else {
+                None
+            },
         },
         None => DomainProxyOptions::default(),
     }
@@ -85,6 +103,7 @@ impl Domain {
             internal_port: None,
             search_indexing: true,
             redirect_type: None,
+            redirect_to_primary: false,
         }
     }
 
@@ -97,6 +116,7 @@ impl Domain {
             internal_port: None,
             search_indexing: true,
             redirect_type: None,
+            redirect_to_primary: false,
         }
     }
 
@@ -260,5 +280,62 @@ mod domain_option_tests {
             domain_proxy_options(&domains, "other.com"),
             DomainProxyOptions::default()
         );
+    }
+
+    #[test]
+    fn moved_domain_redirects_to_primary() {
+        let domains = parse_domains(Some(
+            r#"[{"domain":"old.example.org","redirect_to_primary":true},{"domain":"New.example.com","primary":true}]"#,
+        ));
+        for host in ["old.example.org", "www.old.example.org"] {
+            assert_eq!(
+                domain_proxy_options(&domains, host).redirect_to.as_deref(),
+                Some("new.example.com")
+            );
+        }
+        // the primary itself is served
+        assert_eq!(
+            domain_proxy_options(&domains, "new.example.com").redirect_to,
+            None
+        );
+        // old JSON without the field keeps serving
+        let plain = parse_domains(Some(
+            r#"[{"domain":"old.example.org"},{"domain":"new.example.com","primary":true}]"#,
+        ));
+        assert_eq!(
+            domain_proxy_options(&plain, "old.example.org").redirect_to,
+            None
+        );
+    }
+
+    #[test]
+    fn primary_redirect_never_loops_or_dangles() {
+        // flagged on the primary: ignored
+        let on_primary = parse_domains(Some(
+            r#"[{"domain":"a.com","primary":true,"redirect_to_primary":true}]"#,
+        ));
+        assert_eq!(domain_proxy_options(&on_primary, "a.com").redirect_to, None);
+        // no primary configured: nowhere to go, keep serving
+        let no_primary = parse_domains(Some(r#"[{"domain":"a.com","redirect_to_primary":true}]"#));
+        assert_eq!(domain_proxy_options(&no_primary, "a.com").redirect_to, None);
+        // unflagged field is not written back
+        let d = Domain::new("a.com".into());
+        assert!(!serde_json::to_string(&d)
+            .unwrap()
+            .contains("redirect_to_primary"));
+    }
+
+    #[test]
+    fn backend_takes_the_primary_redirect() {
+        let domains = parse_domains(Some(
+            r#"[{"domain":"old.com","redirect_to_primary":true,"redirect_type":"temporary"},{"domain":"new.com","primary":true}]"#,
+        ));
+        let mut b = crate::proxy::Backend::new("c".into(), "127.0.0.1".into(), 3000);
+        b.apply_domain_options(&domain_proxy_options(&domains, "old.com"), &[]);
+        assert_eq!(b.www_redirect_target.as_deref(), Some("new.com"));
+        assert!(!b.permanent_redirect);
+        let mut served = crate::proxy::Backend::new("c".into(), "127.0.0.1".into(), 3000);
+        served.apply_domain_options(&domain_proxy_options(&domains, "new.com"), &[]);
+        assert_eq!(served.www_redirect_target, None);
     }
 }

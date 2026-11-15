@@ -127,6 +127,11 @@ impl Backend {
     ) {
         self.noindex = options.noindex;
         self.permanent_redirect = options.permanent_redirect;
+        // a domain set to redirect to the primary reuses the www-redirect path
+        // (same path and query on the target host, 301 or 302 per domain)
+        if let Some(ref target) = options.redirect_to {
+            self.www_redirect_target = Some(target.clone());
+        }
         if let Some(internal) = options.internal_port {
             if let Some((_, host)) = port_map.iter().find(|(c, _)| *c == internal) {
                 self.port = *host;

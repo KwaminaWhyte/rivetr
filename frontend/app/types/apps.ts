@@ -214,8 +214,10 @@ export interface Domain {
   internal_port?: number | null;
   /** When false the proxy sends X-Robots-Tag: noindex, nofollow (default true) */
   search_indexing?: boolean;
-  /** Status for the www redirect: permanent (301, default) or temporary (302) */
+  /** Status for the www and primary redirects: permanent (301, default) or temporary (302) */
   redirect_type?: "permanent" | "temporary";
+  /** Send every request on this domain to the same path on the primary domain (a moved domain) */
+  redirect_to_primary?: boolean;
 }
 
 // -------------------------------------------------------------------------
