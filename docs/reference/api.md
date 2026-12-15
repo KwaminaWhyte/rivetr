@@ -395,6 +395,7 @@ The pre-1.1 values `owner`, `admin`, `developer` and `viewer` are these presets 
 | POST | `/api/teams/:id/members` | Invite a member. |
 | PUT | `/api/teams/:id/members/:user_id` | Update a member's role. |
 | DELETE | `/api/teams/:id/members/:user_id` | Remove a member. |
+| POST | `/api/teams/:id/members/:user_id/password-reset` | Create a single-use password reset link (30 minutes) for a member, and email it when email is configured. Instance admins only. Returns `reset_path`, `expires_at` and `email_sent`. |
 | GET | `/api/teams/:id/members/:user_id/permissions` | List member resource permissions. |
 | PUT | `/api/teams/:id/members/:user_id/permissions` | Set member permissions. |
 | DELETE | `/api/teams/:id/members/:user_id/permissions/:perm_id` | Delete a member permission. |

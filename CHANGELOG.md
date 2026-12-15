@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Reset a member's password**: instance admins get a Reset password action on Team > Members. It creates a single-use link valid for 30 minutes, emails it when email is configured, and shows it to copy either way. `POST /api/teams/{id}/members/{user_id}/password-reset`.
 - **App favicons**: Rivetr fetches the icon an application serves (its `/favicon.ico`, else the `rel="icon"` links in its HTML) and shows it wherever the app appears: the page header, the breadcrumb and its switcher, the project's app table, the canvas and search. The bytes are cached server side for six hours; every hop goes through the SSRF guard, and the response is served with `nosniff` and a restrictive CSP because it is third-party content.
 - **Sendry as a transactional email provider**: Settings > Email gains Sendry next to SMTP and Resend. The API key is encrypted at rest, "Send test email" exercises it, and system mail (invitations, password resets) uses it when selected.
 - **DeepSeek AI provider**: Settings > AI adds DeepSeek (`deepseek-flash` by default, `deepseek-v4-pro` through the model override) over its OpenAI-compatible endpoint.
@@ -16,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scheduled volume backups**: per-volume cron schedule, keep last N, local disk or S3, and a live (read-only helper container) or stop-the-app snapshot. Runs have history; restore stops the app, takes a safety backup, replaces the volume content and starts the app again. App > Storage > Volume Backups. API under `/api/volumes/{id}/backups` and `/api/volumes/{id}/backup-schedule`.
 
 ### Fixed
+- Password reset links stayed valid until the end of the UTC day instead of 30 minutes.
 - **Tags could not be attached to a resource outside a team**: the picker filtered the API's answer by exact team again on the client, which hid every team tag from resources whose `team_id` is null. The card now lists everything the API returns, shows loading and error states, and sits beside the project card instead of below it.
 - Backup schedules of type `s3_database` and `s3_volume` reported success without backing anything up; they now run. Instance schedules apply `retention_days` to local and S3 instance backups (the newest is always kept), and scheduled instance backups use the configured data directory instead of `./data`.
 - Backup schedule cron expressions accept standard 5-field cron (`0 3 * * *`, weekday 0 = Sunday); before, those fell back to "24 hours from now".

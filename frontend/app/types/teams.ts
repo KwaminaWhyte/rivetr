@@ -55,6 +55,15 @@ export interface TeamMemberWithUser {
   user_email: string;
 }
 
+/** Single-use password reset link created by an instance admin */
+export interface MemberPasswordReset {
+  /** Path and query of the reset page, relative to the dashboard's origin */
+  reset_path: string;
+  expires_at: string;
+  /** Whether the link was also emailed to the member */
+  email_sent: boolean;
+}
+
 /** Team detail response with members */
 export interface TeamDetail {
   id: string;

@@ -9,15 +9,29 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::db::{
-    TeamAuditAction, TeamAuditResourceType, TeamMemberWithUser, UpdateMemberRoleRequest, User,
+    actions, resource_types, TeamAuditAction, TeamAuditResourceType, TeamMemberWithUser,
+    UpdateMemberRoleRequest, User,
 };
 use crate::AppState;
 
+use super::super::audit::{audit_log, ClientIp};
+use super::super::auth::{issue_password_reset_token, RESET_TOKEN_TTL_MINUTES};
+use super::super::authz::is_privileged_user;
 use super::super::error::ApiError;
 use super::super::validation::validate_uuid;
 use super::audit::log_team_audit;
 use super::{can_manage_role, get_user_team_membership, require_team_ability, validate_role_value};
 use crate::db::rbac::{role_is_owner, Ability};
+
+/// A password reset link created by an instance admin.
+#[derive(serde::Serialize)]
+pub struct MemberPasswordResetResponse {
+    /// Path and query of the reset page, relative to the dashboard's origin.
+    pub reset_path: String,
+    pub expires_at: String,
+    /// Whether the link was also emailed to the member.
+    pub email_sent: bool,
+}
 
 /// List team members
 pub async fn list_members(
@@ -376,4 +390,93 @@ pub async fn remove_member(
     tracing::info!("Removed user {} from team {}", user_id, team_id);
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Create a single-use password reset link for a team member.
+///
+/// Instance admins only: accounts are shared between teams, so a team admin
+/// holding this link could take over the member's access to other teams. The
+/// current password and sessions keep working until the link is used.
+pub async fn create_member_password_reset(
+    State(state): State<Arc<AppState>>,
+    Path((team_id, user_id)): Path<(String, String)>,
+    client_ip: ClientIp,
+    user: User,
+) -> Result<Json<MemberPasswordResetResponse>, ApiError> {
+    if let Err(e) = validate_uuid(&team_id, "team_id") {
+        return Err(ApiError::validation_field("team_id", e));
+    }
+    if let Err(e) = validate_uuid(&user_id, "user_id") {
+        return Err(ApiError::validation_field("user_id", e));
+    }
+    if !is_privileged_user(&user) {
+        return Err(ApiError::forbidden(
+            "Only instance admins can reset a member's password",
+        ));
+    }
+    // Changing your own password asks for the current one; don't offer a way around it.
+    if user_id == user.id {
+        return Err(ApiError::bad_request(
+            "Change your own password under Account > Security",
+        ));
+    }
+
+    get_user_team_membership(&state.db, &team_id, &user_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Team member not found"))?;
+    let target: User = sqlx::query_as("SELECT * FROM users WHERE id = ?")
+        .bind(&user_id)
+        .fetch_one(&state.db)
+        .await?;
+    if target.password_hash.is_empty() {
+        return Err(ApiError::bad_request(
+            "This account has no password (managed via SSO)",
+        ));
+    }
+
+    let (token, expires_at) = issue_password_reset_token(&state.db, &target.id).await?;
+    let reset_path = format!("/reset-password?token={token}");
+
+    // Best effort: the admin gets the link either way.
+    let email_service = crate::notifications::SystemEmailService::from_state(&state);
+    let mut email_sent = false;
+    if email_service.is_available().await {
+        let reset_url = format!("{}{}", state.config.dashboard_base_url(), reset_path);
+        match email_service
+            .send_password_reset_email(
+                &target.email,
+                &target.name,
+                &reset_url,
+                RESET_TOKEN_TTL_MINUTES,
+            )
+            .await
+        {
+            Ok(()) => email_sent = true,
+            Err(e) => {
+                tracing::error!(to = %target.email, error = %e, "Failed to send password reset email")
+            }
+        }
+    }
+
+    audit_log(
+        &state,
+        actions::AUTH_PASSWORD_RESET_REQUEST,
+        resource_types::USER,
+        Some(&target.id),
+        Some(&target.email),
+        Some(&user.id),
+        client_ip.as_deref(),
+        Some(serde_json::json!({
+            "requested_by": &user.email,
+            "team_id": &team_id,
+            "email_sent": email_sent
+        })),
+    )
+    .await;
+
+    Ok(Json(MemberPasswordResetResponse {
+        reset_path,
+        expires_at,
+        email_sent,
+    }))
 }

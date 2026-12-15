@@ -23,7 +23,9 @@ pub use invitations::{
     accept_invitation, create_invitation, delete_invitation, list_invitations, resend_invitation,
     validate_invitation,
 };
-pub use members::{invite_member, list_members, remove_member, update_member_role};
+pub use members::{
+    create_member_password_reset, invite_member, list_members, remove_member, update_member_role,
+};
 pub use permissions::{delete_member_permission, list_member_permissions, set_member_permissions};
 pub use roles::{create_role, delete_role, list_roles, update_role};
 

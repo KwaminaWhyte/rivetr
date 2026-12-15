@@ -69,6 +69,8 @@ import { MembersTab } from "@/components/teams/members-tab";
 import { InvitationsTab } from "@/components/teams/invitations-tab";
 import { AuditTab } from "@/components/teams/audit-tab";
 import { RolesPanel } from "@/components/teams/roles-panel";
+import { ResetPasswordDialog } from "@/components/teams/reset-password-dialog";
+import { getCurrentUser } from "@/lib/auth";
 import { ResourcePermissionsDialog } from "@/components/teams/resource-permissions-dialog";
 import { isString, usePersistedState } from "@/lib/persisted-state";
 
@@ -117,6 +119,7 @@ function TeamDetail({ id, section }: { id: string; name?: string; section: TeamS
   const [showRoleChangeDialog, setShowRoleChangeDialog] = useState(false);
   const [showPermissionsDialog, setShowPermissionsDialog] = useState(false);
   const [permissionsMember, setPermissionsMember] = useState<TeamMemberWithUser | null>(null);
+  const [resetMember, setResetMember] = useState<TeamMemberWithUser | null>(null);
   const [selectedMember, setSelectedMember] = useState<TeamMemberWithUser | null>(null);
   const [selectedInvitation, setSelectedInvitation] = useState<TeamInvitation | null>(null);
   const [pendingRoleChange, setPendingRoleChange] = useState<{
@@ -237,6 +240,13 @@ function TeamDetail({ id, section }: { id: string; name?: string; section: TeamS
   });
 
   const { data: roles } = useTeamRoles(id);
+  const { data: currentUser } = useQuery({
+    queryKey: ["current-user"],
+    queryFn: getCurrentUser,
+    staleTime: 5 * 60 * 1000,
+  });
+  // Accounts are shared between teams, so only instance admins reset passwords.
+  const canResetPasswords = currentUser?.role === "admin" || currentUser?.id === "system";
   const currentUserRole: TeamRole | null = team?.user_role ?? null;
   // Prefer the abilities the server resolved (they cover custom roles).
   const abilities = team?.user_abilities;
@@ -428,6 +438,8 @@ function TeamDetail({ id, section }: { id: string; name?: string; section: TeamS
                 setPermissionsMember(member);
                 setShowPermissionsDialog(true);
               }}
+              onResetPassword={canResetPasswords ? setResetMember : undefined}
+              currentUserId={currentUser?.id}
             />
           </TabsContent>
 
@@ -660,6 +672,15 @@ function TeamDetail({ id, section }: { id: string; name?: string; section: TeamS
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {resetMember && (
+        <ResetPasswordDialog
+          key={resetMember.user_id}
+          teamId={id}
+          member={resetMember}
+          onClose={() => setResetMember(null)}
+        />
+      )}
 
       {/* Resource Permissions Dialog */}
       <ResourcePermissionsDialog

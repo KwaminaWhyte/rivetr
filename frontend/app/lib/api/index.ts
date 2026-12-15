@@ -326,6 +326,7 @@ export const api = {
   inviteTeamMember: teamsApi.inviteTeamMember,
   updateTeamMemberRole: teamsApi.updateTeamMemberRole,
   removeTeamMember: teamsApi.removeTeamMember,
+  resetMemberPassword: teamsApi.resetMemberPassword,
   // Team Invitations
   getTeamInvitations: teamsApi.getTeamInvitations,
   createTeamInvitation: teamsApi.createTeamInvitation,

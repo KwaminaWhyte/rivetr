@@ -65,7 +65,7 @@ pub struct MessageResponse {
 }
 
 /// How long a password-reset token stays valid.
-const RESET_TOKEN_TTL_MINUTES: i64 = 30;
+pub(crate) const RESET_TOKEN_TTL_MINUTES: i64 = 30;
 
 /// Hash a password using Argon2
 pub fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error> {
@@ -284,6 +284,54 @@ pub async fn login(
     }))
 }
 
+/// Create a single-use password-reset token for a user and return the raw token
+/// with its expiry (RFC 3339). Only the hash is stored, and any earlier
+/// outstanding token of the user stops working.
+pub(crate) async fn issue_password_reset_token(
+    db: &sqlx::SqlitePool,
+    user_id: &str,
+) -> Result<(String, String), sqlx::Error> {
+    let token = generate_token();
+    let expires_at =
+        (chrono::Utc::now() + chrono::Duration::minutes(RESET_TOKEN_TTL_MINUTES)).to_rfc3339();
+
+    let mut tx = db.begin().await?;
+    sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO password_reset_tokens (id, token_hash, user_id, expires_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(hash_token(&token))
+    .bind(user_id)
+    .bind(&expires_at)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok((token, expires_at))
+}
+
+/// Look up an unused, unexpired reset token. Returns `(token_id, user_id)`.
+///
+/// `expires_at` is RFC 3339, so it goes through `datetime()` first: compared as
+/// text, its `T` sorts after the space in `datetime('now')` and the token would
+/// stay valid until the end of the UTC day.
+async fn find_valid_reset_token(
+    db: &sqlx::SqlitePool,
+    token_hash: &str,
+) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, user_id FROM password_reset_tokens \
+         WHERE token_hash = ? AND used_at IS NULL AND datetime(expires_at) > datetime('now')",
+    )
+    .bind(token_hash)
+    .fetch_optional(db)
+    .await
+}
+
 /// Forgot-password endpoint — POST /api/auth/forgot-password
 ///
 /// Public. Always returns 200 with the same message regardless of whether the
@@ -320,30 +368,9 @@ pub async fn forgot_password(
         return Ok(Json(generic));
     }
 
-    // Generate a single-use token; store only its hash.
-    let token = generate_token();
-    let token_hash = hash_token(&token);
-    let id = uuid::Uuid::new_v4().to_string();
-    let expires_at = chrono::Utc::now()
-        .checked_add_signed(chrono::Duration::minutes(RESET_TOKEN_TTL_MINUTES))
-        .unwrap()
-        .to_rfc3339();
-
-    // Invalidate any prior outstanding reset tokens for this user, then insert.
-    let _ = sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ?")
-        .bind(&user.id)
-        .execute(&state.db)
-        .await;
-    sqlx::query(
-        "INSERT INTO password_reset_tokens (id, token_hash, user_id, expires_at) VALUES (?, ?, ?, ?)",
-    )
-    .bind(&id)
-    .bind(&token_hash)
-    .bind(&user.id)
-    .bind(&expires_at)
-    .execute(&state.db)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let (token, _) = issue_password_reset_token(&state.db, &user.id)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     audit_log(
         &state,
@@ -398,15 +425,9 @@ pub async fn reset_password(
 
     let token_hash = hash_token(&request.token);
 
-    // Token must exist, be unused, and not be expired.
-    let row: Option<(String, String)> = sqlx::query_as(
-        "SELECT id, user_id FROM password_reset_tokens \
-         WHERE token_hash = ? AND used_at IS NULL AND expires_at > datetime('now')",
-    )
-    .bind(&token_hash)
-    .fetch_optional(&state.db)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let row = find_valid_reset_token(&state.db, &token_hash)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let Some((token_id, user_id)) = row else {
         return Err((
@@ -1368,5 +1389,51 @@ mod tests {
         assert!(hash.starts_with("$argon2id$"));
         assert!(verify_password("correct horse battery staple", &hash));
         assert!(!verify_password("Correct horse battery staple", &hash));
+    }
+
+    async fn reset_token_pool() -> sqlx::SqlitePool {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::raw_sql("CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('u1');")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/113_password_reset_tokens.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool
+    }
+
+    #[tokio::test]
+    async fn issuing_a_reset_token_replaces_the_previous_one() {
+        let pool = reset_token_pool().await;
+        let (first, _) = issue_password_reset_token(&pool, "u1").await.unwrap();
+        let (second, _) = issue_password_reset_token(&pool, "u1").await.unwrap();
+
+        let old = find_valid_reset_token(&pool, &hash_token(&first)).await;
+        assert!(old.unwrap().is_none());
+        let current = find_valid_reset_token(&pool, &hash_token(&second)).await;
+        assert_eq!(current.unwrap().unwrap().1, "u1");
+    }
+
+    #[tokio::test]
+    async fn reset_token_expires_within_the_same_day() {
+        let pool = reset_token_pool().await;
+        let (token, _) = issue_password_reset_token(&pool, "u1").await.unwrap();
+        let past = (chrono::Utc::now() - chrono::Duration::seconds(5)).to_rfc3339();
+        sqlx::query("UPDATE password_reset_tokens SET expires_at = ?")
+            .bind(past)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let found = find_valid_reset_token(&pool, &hash_token(&token)).await;
+        assert!(found.unwrap().is_none());
     }
 }

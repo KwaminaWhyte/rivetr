@@ -9,6 +9,7 @@ import type {
   TeamDetail,
   TeamWithMemberCount,
   TeamMemberWithUser,
+  MemberPasswordReset,
   TeamInvitation,
   CreateTeamRequest,
   UpdateTeamRequest,
@@ -94,6 +95,12 @@ export const teamsApi = {
   // -------------------------------------------------------------------------
   // Team Membership
   // -------------------------------------------------------------------------
+
+  /** Create a password reset link for a member (instance admins only) */
+  resetMemberPassword: (teamId: string, userId: string) =>
+    apiRequest<MemberPasswordReset>(`/teams/${teamId}/members/${userId}/password-reset`, {
+      method: "POST",
+    }),
 
   /** Get all members of a team */
   getTeamMembers: (teamId: string, token?: string) =>

@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { Trash2, Users, UserPlus, Settings2 } from "lucide-react";
+import { KeyRound, Trash2, Users, UserPlus, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -37,6 +37,9 @@ interface MembersTabProps {
   onRoleChange: (member: TeamMemberWithUser, newRole: TeamRole) => void;
   onRemoveMember: (member: TeamMemberWithUser) => void;
   onManagePermissions?: (member: TeamMemberWithUser) => void;
+  /** Set for instance admins only. */
+  onResetPassword?: (member: TeamMemberWithUser) => void;
+  currentUserId?: string;
 }
 
 function formatDate(dateStr: string): string {
@@ -53,11 +56,15 @@ export function MembersTab({
   onRoleChange,
   onRemoveMember,
   onManagePermissions,
+  onResetPassword,
+  currentUserId,
 }: MembersTabProps) {
   // Only owners touch owners; the backend also refuses roles with abilities
   // the caller does not have.
   const canEdit = (member: TeamMemberWithUser) =>
     canManage && (currentUserRole === "owner" || member.role !== "owner");
+
+  const showActions = canManage || !!onResetPassword;
 
   return (
     <>
@@ -88,7 +95,7 @@ export function MembersTab({
                 <TableHead>Member</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>Joined</TableHead>
-                {canManage && <TableHead className="w-32">Actions</TableHead>}
+                {showActions && <TableHead className="w-32">Actions</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -111,7 +118,7 @@ export function MembersTab({
                     </div>
                   </TableCell>
                   <TableCell>{formatDate(member.created_at)}</TableCell>
-                  {canManage && (
+                  {showActions && (
                     <TableCell>
                       <div className="flex items-center gap-2">
                         {canEdit(member) ? (
@@ -136,6 +143,17 @@ export function MembersTab({
                             title="Manage resource permissions"
                           >
                             <Settings2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {onResetPassword && member.user_id !== currentUserId && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => onResetPassword(member)}
+                            title="Reset password"
+                            aria-label={`Reset password for ${member.user_name}`}
+                          >
+                            <KeyRound className="h-4 w-4" />
                           </Button>
                         )}
                         {canEdit(member) && (

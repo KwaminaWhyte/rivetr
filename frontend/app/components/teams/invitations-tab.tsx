@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { copyText } from "@/lib/clipboard";
 import type { TeamInvitation, TeamRole, TeamRolesResponse } from "@/types/api";
 import { RoleIcon, RoleSelectItems, roleBadgeVariant, roleName } from "@/components/teams/role-utils";
 
@@ -56,42 +57,6 @@ function formatRelativeTime(dateStr: string): string {
   if (diffDays === 0) return "Expires today";
   if (diffDays === 1) return "Expires tomorrow";
   return `Expires in ${diffDays} days`;
-}
-
-/**
- * Copy text on both secure and plain-HTTP dashboards. `navigator.clipboard`
- * only exists in a secure context, so a dashboard served over HTTP (an IP or
- * a bare host on port 8000) needs the textarea fallback or the button does
- * nothing at all.
- */
-async function copyText(text: string): Promise<boolean> {
-  if (window.isSecureContext && navigator.clipboard) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Permission denied or blocked: fall through to the legacy path.
-    }
-  }
-
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.top = "-1000px";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
-  area.setSelectionRange(0, text.length);
-
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  document.body.removeChild(area);
-  return ok;
 }
 
 export function InvitationsTab({

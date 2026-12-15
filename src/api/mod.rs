@@ -800,6 +800,10 @@ pub fn create_router(state: Arc<AppState>) -> Router {
             "/teams/{id}/members/{user_id}",
             delete(teams::remove_member),
         )
+        .route(
+            "/teams/{id}/members/{user_id}/password-reset",
+            post(teams::create_member_password_reset),
+        )
         // Team roles: built-in presets and custom roles (granular RBAC)
         .route(
             "/teams/{id}/roles",
