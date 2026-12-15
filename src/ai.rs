@@ -50,7 +50,7 @@ impl AiClient {
             AiProvider::OpenAi => "gpt-4o",
             AiProvider::Gemini => "gemini-2.0-flash",
             AiProvider::Moonshot => "moonshot-v1-8k",
-            AiProvider::DeepSeek => "deepseek-chat",
+            AiProvider::DeepSeek => "deepseek-flash",
         };
         Self {
             provider,
@@ -152,6 +152,12 @@ impl AiClient {
             model: &'a str,
             max_tokens: u32,
             messages: Vec<Msg<'a>>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            thinking: Option<Thinking>,
+        }
+        #[derive(Serialize)]
+        struct Thinking {
+            r#type: &'static str,
         }
         #[derive(Serialize)]
         struct Msg<'a> {
@@ -184,6 +190,8 @@ impl AiClient {
                     content: user,
                 },
             ],
+            // deepseek-flash thinks by default, which spends max_tokens on reasoning.
+            thinking: (self.model == "deepseek-flash").then_some(Thinking { r#type: "disabled" }),
         };
         let resp: Resp = self
             .http

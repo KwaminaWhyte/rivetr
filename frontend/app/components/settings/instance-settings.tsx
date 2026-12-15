@@ -595,7 +595,7 @@ acme_email = "you@yourdomain.com"`}
                         : aiProvider === "gemini"
                         ? "e.g. gemini-1.5-pro"
                         : aiProvider === "deepseek"
-                        ? "e.g. deepseek-reasoner"
+                        ? "e.g. deepseek-v4-pro"
                         : "model name"
                     }
                     value={aiModel}
