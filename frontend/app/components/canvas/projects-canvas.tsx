@@ -89,9 +89,11 @@ function Toolbar({
   onTagFilter: (v: string | null) => void;
 }) {
   const { zoomIn, zoomOut, fitView, setViewport } = useReactFlow();
+  // Sticky, so the toolbar stays in the window when the canvas reaches below it:
+  // scrolling over the canvas pans it, which makes an off-screen toolbar hard to reach.
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3">
-      <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border bg-card/95 p-1 shadow-lg backdrop-blur">
+    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-end px-3 pb-3">
+      <div className="pointer-events-auto sticky bottom-3 mx-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border bg-card/95 p-1 shadow-lg backdrop-blur">
         <div className="flex items-center">
           <Button variant="ghost" size="icon-sm" aria-label="Zoom out" onClick={() => zoomOut({ duration: 150 })}>
             <Minus />
@@ -425,7 +427,7 @@ function CanvasInner({
     <div
       ref={containerRef}
       className={cn(
-        "rivetr-canvas relative overflow-hidden rounded-xl border bg-background shadow-xs",
+        "rivetr-canvas relative overflow-clip rounded-xl border bg-background shadow-xs",
         className
       )}
     >

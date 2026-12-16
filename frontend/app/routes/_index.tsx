@@ -210,7 +210,7 @@ export default function DashboardPage() {
 
       {/* Projects canvas (switch to the list on the Projects page) */}
       <ProjectsCanvas
-        className="h-[min(640px,70svh)] min-h-[420px]"
+        className="h-[calc(100svh-20rem)] max-h-[640px] min-h-[420px]"
         onListView={() => navigate("/projects?view=list")}
       />
 
