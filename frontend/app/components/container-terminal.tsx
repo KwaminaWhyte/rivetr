@@ -239,14 +239,7 @@ export function ContainerTerminal({
   return (
     <div className="flex flex-col overflow-hidden rounded-lg border bg-card" style={{ height: "450px" }}>
       <div className="flex items-center justify-between px-4 py-2 bg-muted/60 border-b flex-shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="flex gap-1.5">
-            <div className="w-3 h-3 rounded-full bg-red-500" />
-            <div className="w-3 h-3 rounded-full bg-yellow-500" />
-            <div className="w-3 h-3 rounded-full bg-green-500" />
-          </div>
-          <span className="text-sm text-muted-foreground ml-2">{title}</span>
-        </div>
+        <span className="text-sm text-muted-foreground">{title}</span>
         <div className="flex items-center gap-2">
           <div className="flex items-center rounded border text-muted-foreground">
             <button
