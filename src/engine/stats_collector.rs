@@ -280,8 +280,16 @@ async fn record_stats_snapshot(
         }
     }
 
-    // Always use actual system RAM — container cgroup limits are not the server total.
+    // Always use actual system RAM: container cgroup limits are not the server total.
     let total_memory_limit = get_system_memory() as i64;
+
+    // Record host memory in use (total - available) so the chart matches the
+    // live card and is not empty on a host with no Rivetr containers. Falls
+    // back to the container sum where /proc/meminfo is unavailable.
+    let host_memory_used = crate::api::system::get_host_memory().used_bytes as i64;
+    if host_memory_used > 0 {
+        total_memory_used = host_memory_used;
+    }
 
     // Record the real host CPU utilization (/proc/stat delta, 0..=100) instead
     // of the noisy per-container sum, so the history chart matches the live card.

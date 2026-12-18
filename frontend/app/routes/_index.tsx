@@ -96,10 +96,14 @@ export default function DashboardPage() {
     retry: 1,
   });
 
-  const memoryPercent =
-    stats && stats.memory_total_bytes > 0
-      ? (stats.memory_used_bytes / stats.memory_total_bytes) * 100
-      : 0;
+  // Host memory (total - available), like the CPU tile and the Monitoring page.
+  // Hosts without /proc/meminfo report no host usage: fall back to the container sum.
+  const memoryTotalBytes = stats?.host_memory_total_bytes || stats?.memory_total_bytes || 0;
+  const memoryUsedBytes =
+    stats && stats.host_memory_used_bytes > 0
+      ? stats.host_memory_used_bytes
+      : (stats?.memory_used_bytes ?? 0);
+  const memoryPercent = memoryTotalBytes > 0 ? (memoryUsedBytes / memoryTotalBytes) * 100 : 0;
 
   const runningTotal = stats
     ? (stats.running_apps_count ?? 0) +
@@ -179,13 +183,11 @@ export default function DashboardPage() {
           label="Memory"
           icon={<HardDrive />}
           loading={statsLoading}
-          value={stats && stats.memory_total_bytes > 0 ? memoryPercent.toFixed(1) : undefined}
-          unit={stats && stats.memory_total_bytes > 0 ? "%" : undefined}
-          percent={stats && stats.memory_total_bytes > 0 ? memoryPercent : undefined}
+          value={memoryTotalBytes > 0 ? memoryPercent.toFixed(1) : undefined}
+          unit={memoryTotalBytes > 0 ? "%" : undefined}
+          percent={memoryTotalBytes > 0 ? memoryPercent : undefined}
           detail={
-            stats && stats.memory_total_bytes > 0
-              ? formatBytesPair(stats.memory_used_bytes, stats.memory_total_bytes)
-              : undefined
+            memoryTotalBytes > 0 ? formatBytesPair(memoryUsedBytes, memoryTotalBytes) : undefined
           }
           to="/monitoring"
         />
