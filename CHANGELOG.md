@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-18
+
+### Fixed
+- **Dashboard memory showed container usage, not the server's** (#5): the Memory tile and the resource chart now use host memory in use (total minus available), like the CPU tile and the Monitoring page. A server with no running Rivetr containers no longer reads 0 B.
+
 ## [1.0.0] - 2026-12-18
 
 First stable release. Everything below the highlights was previously listed as unreleased.
